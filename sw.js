@@ -1,6 +1,6 @@
 const CACHE_PREFIX = 'geoflags-local:' + self.registration.scope + ':';
-const CACHE_NAME = CACHE_PREFIX + 'v7';
-const APP_SHELL = ["./", "./index.html", "./manifest.json", "./geoflags.css", "./geoflags.js", "./cloud.js", "./firebase-project.js", "./icon.svg", "./icon-192.svg", "./icon-512.svg"];
+const CACHE_NAME = CACHE_PREFIX + 'v8';
+const APP_SHELL = ["./", "./index.html", "./manifest.json", "./geoflags.css", "./geoflags-v2.js", "./cloud.js", "./firebase-project.js", "./icon.svg", "./icon-192.svg", "./icon-512.svg"];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)).then(() => self.skipWaiting()));
