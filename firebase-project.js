@@ -1,0 +1,2 @@
+export const config=Object.freeze({"apiKey": "AIzaSyBt2shuvXUS9zPMw_jeNmDFYd2rybKQjRA", "authDomain": "flags-83883.firebaseapp.com", "databaseURL": "https://flags-83883-default-rtdb.europe-west1.firebasedatabase.app", "projectId": "flags-83883", "storageBucket": "flags-83883.firebasestorage.app", "messagingSenderId": "854853019569", "appId": "1:854853019569:web:5d6d3a3b2b98a4cf133f90"});
+export const emulators=null;
