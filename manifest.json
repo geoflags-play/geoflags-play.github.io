@@ -1,0 +1,31 @@
+{
+  "id": "./",
+  "name": "GeoFlags Live \u2014 GPS Flag Game",
+  "short_name": "GeoFlags",
+  "description": "GPS flag game with on-device Solo and private Team and Comp matches.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#090d16",
+  "theme_color": "#090d16",
+  "categories": [
+    "games",
+    "navigation",
+    "sports"
+  ],
+  "icons": [
+    {
+      "src": "./icon-192.svg",
+      "type": "image/svg+xml",
+      "sizes": "192x192",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon-512.svg",
+      "type": "image/svg+xml",
+      "sizes": "512x512",
+      "purpose": "any"
+    }
+  ]
+}
