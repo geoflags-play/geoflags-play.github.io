@@ -1,0 +1,637 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>GeoFlags Live — GPS Flag Game</title>
+  <meta name="description" content="Private GPS flag game with Team Rally practice, Multi-Claim flags, and Solo Timed challenges." />
+  <meta name="theme-color" content="#090d16" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="GeoFlags" />
+
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://*.firebasedatabase.app wss://*.firebasedatabase.app; frame-src 'self' https://*.firebasedatabase.app;  object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'self'" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <link rel="stylesheet" href="./geoflags.css" />
+  <script defer src="./geoflags.js"></script>
+
+  <style>
+    :root {
+      --sat: env(safe-area-inset-top, 0px);
+      --sab: env(safe-area-inset-bottom, 0px);
+    }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100dvh; overflow: hidden;
+      background: #090d16; color: #f8fafc;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+    #map {
+      position: fixed; inset: 0; z-index: 0; isolation: isolate; background-color: #0b1120; background-image: linear-gradient(#1c2a3d 1px, transparent 1px), linear-gradient(90deg, #1c2a3d 1px, transparent 1px); background-size: 36px 36px;
+    }
+    #hud {
+      position: fixed; inset: 0; z-index: 1200; pointer-events: none;
+      display: flex; flex-direction: column; justify-content: space-between;
+      padding-top: max(0.6rem, var(--sat));
+      padding-bottom: max(0.6rem, var(--sab));
+      padding-left: 0.65rem; padding-right: 0.65rem;
+    }
+    .interactive { pointer-events: auto; }
+    .modal-backdrop {
+      position: fixed; inset: 0; z-index: 2500;
+      background: rgba(5, 8, 15, 0.82); backdrop-filter: blur(8px);
+      display: flex; align-items: center; justify-content: center;
+      padding: max(0.75rem, var(--sat)) 0.75rem max(0.75rem, var(--sab));
+    }
+    .hidden { display: none !important; }
+    .glass {
+      background: rgba(15, 23, 42, 0.92);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.18);
+    }
+    .leaflet-control-attribution {
+      font-size: 9px !important; background: rgba(9,13,22,0.75) !important; color: #94a3b8 !important;
+    }
+    .leaflet-control-attribution a { color: #38bdf8 !important; }
+    .leaflet-popup-content-wrapper {
+      background: #0f172a; color: #f8fafc; border-radius: 14px;
+      border: 1px solid rgba(148,163,184,0.25); box-shadow: 0 12px 28px rgba(0,0,0,0.55);
+    }
+    .leaflet-popup-tip { background: #0f172a; }
+    .flag-pin { transition: transform 0.15s ease; }
+    .flag-pin:hover { transform: scale(1.07); }
+    @keyframes pulseDot {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.22); opacity: 0.75; }
+    }
+    .player-core { animation: pulseDot 2s infinite ease-in-out; }
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-thumb { background: #334155; border-radius: 999px; }
+  </style>
+</head>
+<body>
+
+  <!-- FULL-BLEED MAP -->
+  <div id="map"></div>
+
+  <!-- TOAST FEED -->
+  <div id="toastArea" style="position:fixed; top:calc(max(0.6rem, var(--sat)) + 4.4rem); left:50%; transform:translateX(-50%); z-index:2200; pointer-events:none;" class="flex flex-col items-center gap-1.5 w-[92%] max-w-sm"></div>
+
+  <!-- IN-GAME HUD -->
+  <div id="hud" class="hidden">
+    <!-- TOP BAR -->
+    <div class="flex flex-col gap-1.5">
+      <div class="glass interactive rounded-2xl px-3 py-2 shadow-xl flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <button id="btnOpenBoard" class="flex items-center gap-1.5 bg-slate-800/90 hover:bg-slate-700 px-2.5 py-1.5 rounded-xl border border-slate-700 text-xs font-bold truncate">
+            <span id="hudModeDot" class="w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0"></span>
+            <span id="hudScoreText" class="truncate">0 pts</span>
+          </button>
+          <span id="hudVisBadge" class="px-2 py-1 rounded-lg text-[10px] font-extrabold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 shrink-0">EASY</span>
+        </div>
+
+        <!-- COMPASS & TARGET DISTANCE -->
+        <div class="flex items-center gap-1.5 bg-slate-900/90 px-2.5 py-1 rounded-xl border border-slate-800 shrink-0">
+          <span id="hudCompassArrow" class="inline-block text-emerald-400 font-black text-sm transition-transform duration-200">↑</span>
+          <span id="hudTargetDist" class="text-xs font-extrabold tabular-nums text-slate-100">--m</span>
+          <span id="hudTargetTimer" class="hidden text-[11px] font-mono font-bold px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">--:--</span>
+        </div>
+
+        <!-- ACTION ICONS -->
+        <div class="flex items-center gap-1 shrink-0">
+          <button id="privateControls" class="hidden rounded-xl border border-sky-500/50 bg-slate-800 px-2 py-1 text-xs font-bold text-sky-200">Match</button>
+          <button id="btnOpenStatsHud" title="My Career Stats" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700 text-xs font-bold">
+            🏆
+          </button>
+          <button id="btnOpenSettings" title="Arena Settings" class="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-bold">
+            ⚙️
+          </button>
+        </div>
+      </div>
+
+      <span id="mapCoverage" class="glass w-fit px-2 py-1 rounded-lg text-[10px] font-semibold text-slate-200" role="status">Street map</span>
+
+      <!-- SUB-PILLS: GPS + ROOM CODE + WAKE LOCK + RE-ANCHOR -->
+      <div class="flex items-center justify-between gap-1.5 flex-wrap">
+        <div class="flex items-center gap-1.5">
+          <button id="btnGpsPill" class="interactive glass px-2.5 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1.5 shadow">
+            <span id="gpsDot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+            <span id="gpsText">Enable GPS</span>
+          </button>
+          <button id="btnMoveArenaHere" class="hidden interactive px-2.5 py-1 rounded-full text-[11px] font-bold bg-sky-500 text-slate-950 shadow">
+            📍 Move Arena Here
+          </button>
+        </div>
+
+        <div class="flex items-center gap-1.5">
+          <button id="btnWakeLock" class="interactive glass px-2.5 py-1 rounded-full text-[11px] font-semibold text-slate-300 shadow">
+            ☀ Awake: Off
+          </button>
+          <span id="btnRoomCodePill" class="glass px-2.5 py-1 rounded-full text-[11px] font-mono font-bold text-emerald-300 shadow">ROOM: ----</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- BOTTOM AREA: CAPTURE BANNER + RIGHT FABs + SIM DRAWER -->
+    <div class="flex flex-col gap-2">
+      <!-- PROXIMITY CAPTURE CARD -->
+      <div id="captureBanner" class="hidden interactive glass rounded-2xl p-3 shadow-2xl border-emerald-500/50">
+        <div class="flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <div id="capTitle" class="text-sm font-extrabold text-emerald-300 truncate">Flag in Range!</div>
+            <div id="capSub" class="text-xs text-slate-300 truncate">Within capture halo</div>
+          </div>
+          <button id="btnManualClaim" class="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-slate-950 font-black text-xs uppercase tracking-wider shrink-0 shadow-lg">
+            Claim Flag
+          </button>
+        </div>
+      </div>
+
+      <div class="flex items-end justify-between gap-2">
+        <!-- COLLAPSIBLE SIM / BOT TESTER -->
+        <div class="interactive flex flex-col gap-1.5">
+          <div id="simPanel" class="hidden glass rounded-2xl p-2.5 shadow-xl w-64 text-xs">
+            <div class="flex items-center justify-between mb-2">
+              <span class="font-extrabold text-amber-300 uppercase tracking-wider text-[10px]">Sim &amp; Bot Tester</span>
+              <span class="text-[10px] text-slate-400">Tap map or D-Pad</span>
+            </div>
+            <!-- Runner Switcher (Team/Comp) -->
+            <div id="simRunnerRow" class="mb-2">
+              <div class="flex items-center gap-1 mb-1">
+                <select id="simActiveRunner" class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100"></select>
+                <button id="btnAddBot" class="px-2 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-[11px]">+ Bot</button>
+              </div>
+            </div>
+            <!-- Compact D-Pad -->
+            <div class="grid grid-cols-3 gap-1 w-32 mx-auto">
+              <div></div>
+              <button data-step="N" class="sim-step bg-slate-800 hover:bg-slate-700 py-1.5 rounded-lg font-bold">↑</button>
+              <div></div>
+              <button data-step="W" class="sim-step bg-slate-800 hover:bg-slate-700 py-1.5 rounded-lg font-bold">←</button>
+              <button data-step="C" class="sim-step bg-slate-900 text-slate-400 py-1.5 rounded-lg text-[10px] font-bold">25m</button>
+              <button data-step="E" class="sim-step bg-slate-800 hover:bg-slate-700 py-1.5 rounded-lg font-bold">→</button>
+              <div></div>
+              <button data-step="S" class="sim-step bg-slate-800 hover:bg-slate-700 py-1.5 rounded-lg font-bold">↓</button>
+              <div></div>
+            </div>
+          </div>
+
+          <div class="flex items-center gap-1.5">
+            <button id="btnToggleSim" class="glass px-3 py-2 rounded-xl text-xs font-bold text-slate-300 shadow-lg">
+              🕹 Sim: Off
+            </button>
+            <button id="btnSwitchTeamQuick" class="hidden glass px-3 py-2 rounded-xl text-xs font-bold text-slate-100 shadow-lg">
+              Team
+            </button>
+          </div>
+        </div>
+
+        <!-- RIGHT MAP CONTROLS -->
+        <div class="interactive flex flex-col gap-2">
+          <button id="btnInstallHud" class="hidden glass px-3 py-2 rounded-xl text-xs font-extrabold text-emerald-300 border-emerald-500/40 shadow-lg">
+            ⬇ Install
+          </button>
+          <button id="btnCenterMe" title="Center & Force Fresh GPS Lock" class="glass w-11 h-11 rounded-2xl flex items-center justify-center text-lg shadow-xl hover:bg-slate-800 active:scale-95">
+            🎯
+          </button>
+          <button id="btnLeaveLobby" title="Lobby / Switch Match" class="glass w-11 h-11 rounded-2xl flex items-center justify-center text-base shadow-xl hover:bg-slate-800 active:scale-95">
+            🏠
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- LOBBY / SETUP MODAL -->
+  <div id="lobbyModal" class="modal-backdrop">
+    <div class="glass w-full max-w-md max-h-[90dvh] rounded-3xl shadow-2xl flex flex-col overflow-hidden border border-slate-700/70">
+      <!-- HEADER -->
+      <div class="px-5 pt-4 pb-3 border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+        <div class="flex items-center gap-2.5">
+          <img src="./icon.svg" alt="GeoFlags" class="w-10 h-10 rounded-xl border border-emerald-500/40" />
+          <div>
+            <h1 class="text-base font-black tracking-tight text-white leading-tight">GeoFlags Live</h1>
+            <p class="text-[11px] text-slate-400">Real-World GPS Flag Arena</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button id="btnInstallLobby" class="hidden px-2.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-xs shadow">
+            ⬇ Install App
+          </button>
+          <button id="btnOpenStatsLobby" title="Career Stats" class="px-2.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-amber-300 border border-slate-700">
+            🏆 Stats
+          </button>
+        </div>
+      </div>
+
+      <!-- SCROLLABLE BODY -->
+      <div class="p-4 overflow-y-auto space-y-4 text-xs flex-1">
+        <!-- LOCATION STATUS -->
+        <div class="flex items-center justify-between gap-2 bg-slate-900/90 px-3 py-2 rounded-xl border border-slate-800">
+          <button id="btnLobbyGps" class="flex items-center gap-2 font-bold text-left">
+            <span id="lobbyGpsDot" class="w-2.5 h-2.5 rounded-full bg-amber-400 shrink-0"></span>
+            <span id="lobbyGpsLabel" class="text-slate-200">Tap to Enable Precise GPS</span>
+          </button>
+          <span id="localBadge" class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 shrink-0">GPS off until enabled</span>
+        </div>
+
+        <p class="text-[11px] leading-relaxed text-slate-300">Solo keeps your position on this device. Private Team and Comp share live positions with approved players.</p>
+        <details class="text-[11px] leading-relaxed text-slate-400">
+          <summary class="font-bold text-slate-300">Location &amp; safety</summary>
+          <p>The street map loads tiles from OpenStreetMap, which can see the area shown on the map, but does not receive your GPS coordinates from the game. Solo does not share your live position with other players or Firebase. In private matches, Google Firebase carries live positions for your host and approved players. People in a match can see your position. Flags are placed geometrically, so they may land off-path. Stay on public paths and skip inaccessible flags.</p>
+        </details>
+
+        <!-- PLAYER CALLSIGN -->
+        <div>
+          <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1">Your Callsign</label>
+          <input id="inpPlayerName" type="text" maxlength="18" placeholder="Enter runner name..." class="w-full bg-slate-900 border border-slate-700 focus:border-emerald-400 outline-none rounded-xl px-3 py-2.5 text-sm font-bold text-white" />
+        </div>
+
+        <!-- JOIN EXISTING ROOM -->
+        <div class="bg-slate-900/75 p-3 rounded-2xl border border-slate-800">
+          <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">Join a private match</div>
+          <div class="flex gap-2">
+            <input id="inpJoinCode" type="text" maxlength="400" placeholder="Invite link or code" class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm font-mono font-bold uppercase tracking-widest text-emerald-300 outline-none" />
+            <button id="btnJoinRoom" class="px-4 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-black text-xs uppercase">
+              Join
+            </button>
+          </div>
+        </div>
+
+        <div id="privateStatus" role="status" class="text-xs text-sky-300"></div>
+        <button id="privateCancel" class="hidden rounded-xl border border-slate-700 px-3 py-1 text-xs">Cancel join request</button>
+        <label id="privateConsentRow" class="block rounded-xl border border-slate-700 p-2 text-xs text-slate-300"><input id="privateConsent" type="checkbox" /> In a private match, share my current position with approved players through Google Firebase when I enable GPS.</label>
+        <label id="practiceRow" class="block text-xs text-slate-300"><input id="localPractice" type="checkbox" /> Practise locally with virtual runners instead</label>
+
+        <!-- CREATE NEW GAME: 3 MODES -->
+        <div class="space-y-3 pt-1">
+          <div class="text-[11px] font-bold uppercase tracking-wider text-emerald-400">Or Configure New Match</div>
+
+          <div class="grid grid-cols-3 gap-1.5" id="lobbyModeCards">
+            <button type="button" data-mode="team" class="mode-btn p-2.5 rounded-xl border text-left transition">
+              <div class="font-black text-xs text-white">🛡 Team</div>
+              <div class="text-[10px] text-slate-400 leading-tight mt-0.5">Team board &amp; Rally races</div>
+            </button>
+            <button type="button" data-mode="individual" class="mode-btn p-2.5 rounded-xl border text-left transition">
+              <div class="font-black text-xs text-white">🏃 Solo</div>
+              <div class="text-[10px] text-slate-400 leading-tight mt-0.5">Standard flags &amp; timers</div>
+            </button>
+            <button type="button" data-mode="competition" class="mode-btn p-2.5 rounded-xl border text-left transition">
+              <div class="font-black text-xs text-white">⚔️ Comp</div>
+              <div class="text-[10px] text-slate-400 leading-tight mt-0.5">Free-for-all leaderboard</div>
+            </button>
+          </div>
+
+          <!-- TEAM OPTIONS (Shown only in Team Mode) -->
+          <div id="lobbyTeamBox" class="bg-slate-900/80 p-3 rounded-2xl border border-slate-800 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-slate-300">Number of Teams</span>
+              <div class="flex gap-1" id="lobbyTeamCountBtns">
+                <button type="button" data-tcount="2" class="tcount-btn px-2.5 py-1 rounded-lg font-bold border">2</button>
+                <button type="button" data-tcount="3" class="tcount-btn px-2.5 py-1 rounded-lg font-bold border">3</button>
+                <button type="button" data-tcount="4" class="tcount-btn px-2.5 py-1 rounded-lg font-bold border">4</button>
+              </div>
+            </div>
+            <div>
+              <span class="block font-bold text-slate-300 mb-1.5">Choose Your Starting Team</span>
+              <div id="lobbyTeamPickGrid" class="grid grid-cols-2 gap-1.5"></div>
+            </div>
+          </div>
+
+          <!-- SOLO TIMER OPTIONS (Shown only in Individual Mode) -->
+          <div id="lobbySoloTimerBox" class="hidden bg-slate-900/80 p-3 rounded-2xl border border-slate-800 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <div>
+                <div class="font-bold text-slate-200">Flag Countdown Timer</div>
+                <div class="text-[10px] text-slate-400">Distance-scaled expiry &amp; respawn</div>
+              </div>
+              <button type="button" id="btnLobbyTimerToggle" class="px-3 py-1.5 rounded-xl font-extrabold text-xs bg-slate-800 text-slate-300 border border-slate-700">
+                OFF
+              </button>
+            </div>
+            <div id="lobbyTimerDiffRow" class="hidden pt-1">
+              <span class="block font-bold text-slate-300 mb-1">Timer Pace Difficulty</span>
+              <div class="grid grid-cols-3 gap-1.5">
+                <button type="button" data-tdiff="easy" class="tdiff-btn py-1.5 rounded-lg font-bold border text-center">Easy Walk</button>
+                <button type="button" data-tdiff="medium" class="tdiff-btn py-1.5 rounded-lg font-bold border text-center">Medium</button>
+                <button type="button" data-tdiff="hard" class="tdiff-btn py-1.5 rounded-lg font-bold border text-center">Hard Run</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- FLAG TYPE QUOTAS PANEL -->
+          <div class="bg-slate-900/80 p-3 rounded-2xl border border-slate-800 space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="font-extrabold text-slate-200">Active Flag Counts</span>
+              <span id="lobbyTotalFlagsBadge" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">5 Total</span>
+            </div>
+
+            <!-- SOLO STANDARD-ONLY STEPPER -->
+            <div id="lobbySoloFlagRow" class="hidden">
+              <div class="flex items-center justify-between">
+                <div>
+                  <div class="font-bold text-emerald-300">🚩 Standard Flags (+100 pts)</div>
+                  <div class="text-[10px] text-slate-400">Single-claim flags only in Solo mode</div>
+                </div>
+                <div class="flex items-center gap-2">
+                  <button type="button" data-qtarget="soloStandard" data-qdelta="-1" class="qstep w-7 h-7 rounded-lg bg-slate-800 font-black">-</button>
+                  <span id="valLobbySoloStd" class="w-5 text-center font-black text-sm">5</span>
+                  <button type="button" data-qtarget="soloStandard" data-qdelta="1" class="qstep w-7 h-7 rounded-lg bg-slate-800 font-black">+</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- TEAM & COMP PER-TYPE STEPPERS -->
+            <div id="lobbyMultiTypeRows" class="space-y-2">
+              <div class="flex items-center justify-between">
+                <div>
+                  <div class="font-bold text-emerald-300">🚩 Standard Flags</div>
+                  <div class="text-[10px] text-slate-400">1 claim • +100 pts</div>
+                </div>
+                <div class="flex items-center gap-2">
+                  <button type="button" data-qtarget="standard" data-qdelta="-1" class="qstep w-7 h-7 rounded-lg bg-slate-800 font-black">-</button>
+                  <span id="valLobbyStd" class="w-5 text-center font-black text-sm">3</span>
+                  <button type="button" data-qtarget="standard" data-qdelta="1" class="qstep w-7 h-7 rounded-lg bg-slate-800 font-black">+</button>
+                </div>
+              </div>
+
+              <div class="flex items-center justify-between">
+                <div>
+                  <div class="font-bold text-sky-300">⚡ Multi-Claim Flags</div>
+                  <div class="text-[10px] text-slate-400">Multiple unique players • +150 pts/claim</div>
+                </div>
+                <div class="flex items-center gap-2">
+                  <button type="button" data-qtarget="multi" data-qdelta="-1" class="qstep w-7 h-7 rounded-lg bg-slate-800 font-black">-</button>
+                  <span id="valLobbyMulti" class="w-5 text-center font-black text-sm">2</span>
+                  <button type="button" data-qtarget="multi" data-qdelta="1" class="qstep w-7 h-7 rounded-lg bg-slate-800 font-black">+</button>
+                </div>
+              </div>
+
+              <div id="lobbyClaimsPerMultiRow" class="flex items-center justify-between pl-3 border-l-2 border-sky-500/40">
+                <span class="text-[11px] text-slate-300">Claims Before Disappearing</span>
+                <div class="flex gap-1">
+                  <button type="button" data-mclaims="2" class="mclaims-btn px-2 py-0.5 rounded bg-slate-800 font-bold border">2</button>
+                  <button type="button" data-mclaims="3" class="mclaims-btn px-2 py-0.5 rounded bg-slate-800 font-bold border">3</button>
+                  <button type="button" data-mclaims="4" class="mclaims-btn px-2 py-0.5 rounded bg-slate-800 font-bold border">4</button>
+                </div>
+              </div>
+
+              <div id="lobbyRallyRow" class="flex items-center justify-between pt-1">
+                <div>
+                  <div class="font-bold text-amber-300">👑 Team Rally Race Flags</div>
+                  <div class="text-[10px] text-slate-400">All team members race • +300 pts winner</div>
+                </div>
+                <div class="flex items-center gap-2">
+                  <button type="button" data-qtarget="rally" data-qdelta="-1" class="qstep w-7 h-7 rounded-lg bg-slate-800 font-black">-</button>
+                  <span id="valLobbyRally" class="w-5 text-center font-black text-sm">2</span>
+                  <button type="button" data-qtarget="rally" data-qdelta="1" class="qstep w-7 h-7 rounded-lg bg-slate-800 font-black">+</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- RADAR VISIBILITY DIFFICULTY (EASY vs HARD) -->
+          <div class="bg-slate-900/80 p-3 rounded-2xl border border-slate-800">
+            <div class="font-extrabold text-slate-200 mb-1.5">Radar Visibility Difficulty</div>
+            <div class="grid grid-cols-2 gap-2">
+              <button type="button" data-vis="easy" class="vis-btn p-2 rounded-xl border text-left">
+                <div class="font-bold text-emerald-300">Easy • All Flags</div>
+                <div class="text-[10px] text-slate-400">Every active flag shown</div>
+              </button>
+              <button type="button" data-vis="hard" class="vis-btn p-2 rounded-xl border text-left">
+                <div class="font-bold text-rose-300">Hard • 1 Random Flag</div>
+                <div class="text-[10px] text-slate-400">1 locked target at a time</div>
+              </button>
+            </div>
+          </div>
+
+          <!-- PLAY RADIUS & CAPTURE HALO -->
+          <div class="bg-slate-900/80 p-3 rounded-2xl border border-slate-800 space-y-2.5">
+            <div>
+              <div class="flex justify-between font-bold mb-1">
+                <span class="text-slate-300">Play Area Radius</span>
+                <span id="lblLobbyRadius" class="text-emerald-300">400m</span>
+              </div>
+              <input id="rngLobbyRadius" type="range" min="150" max="1500" step="50" value="400" class="w-full accent-emerald-400" />
+            </div>
+            <div>
+              <div class="flex justify-between font-bold mb-1">
+                <span class="text-slate-300">Flag Access Halo Range</span>
+                <span id="lblLobbyCapture" class="text-sky-300">45m</span>
+              </div>
+              <input id="rngLobbyCapture" type="range" min="25" max="90" step="5" value="45" class="w-full accent-sky-400" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- STICKY FOOTER -->
+      <div class="p-4 border-t border-slate-800 bg-slate-950/90 shrink-0">
+        <button id="btnCreateRoom" class="w-full py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.99] text-slate-950 font-black text-sm uppercase tracking-wider shadow-lg shadow-emerald-500/20">
+          Start GPS Match
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- LIVE ARENA SETTINGS MODAL -->
+  <div id="settingsModal" class="modal-backdrop hidden">
+    <div class="glass w-full max-w-md max-h-[88dvh] rounded-3xl shadow-2xl flex flex-col overflow-hidden border border-slate-700">
+      <div class="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between">
+        <h2 class="text-sm font-black uppercase tracking-wider text-white">⚙️ Live Arena Settings</h2>
+        <button id="btnCloseSettings" class="w-8 h-8 rounded-xl bg-slate-800 text-slate-300 font-bold">✕</button>
+      </div>
+
+      <div class="p-4 overflow-y-auto space-y-3.5 text-xs flex-1">
+        <!-- MODE SWITCH -->
+        <div>
+          <span class="block font-bold text-slate-300 mb-1.5">Game Mode</span>
+          <div class="grid grid-cols-3 gap-1.5">
+            <button type="button" data-smode="team" class="smode-btn py-2 rounded-xl font-bold border text-center">🛡 Team</button>
+            <button type="button" data-smode="individual" class="smode-btn py-2 rounded-xl font-bold border text-center">🏃 Solo</button>
+            <button type="button" data-smode="competition" class="smode-btn py-2 rounded-xl font-bold border text-center">⚔️ Comp</button>
+          </div>
+        </div>
+
+        <!-- VISIBILITY -->
+        <div>
+          <span class="block font-bold text-slate-300 mb-1.5">Radar Visibility Difficulty</span>
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button" data-svis="easy" class="svis-btn py-2 rounded-xl font-bold border text-center">Easy (All Flags)</button>
+            <button type="button" data-svis="hard" class="svis-btn py-2 rounded-xl font-bold border text-center">Hard (1 Random Flag)</button>
+          </div>
+        </div>
+
+        <!-- SOLO TIMER LIVE SETTINGS -->
+        <div id="setSoloTimerBox" class="hidden bg-slate-900/80 p-3 rounded-2xl border border-slate-800 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="font-bold text-slate-200">Solo Flag Countdown Timer</span>
+            <button type="button" id="btnSetTimerToggle" class="px-3 py-1 rounded-xl font-extrabold bg-slate-800 border border-slate-700">OFF</button>
+          </div>
+          <div id="setTimerDiffRow" class="hidden grid grid-cols-3 gap-1.5 pt-1">
+            <button type="button" data-stdiff="easy" class="stdiff-btn py-1.5 rounded-lg font-bold border">Easy</button>
+            <button type="button" data-stdiff="medium" class="stdiff-btn py-1.5 rounded-lg font-bold border">Medium</button>
+            <button type="button" data-stdiff="hard" class="stdiff-btn py-1.5 rounded-lg font-bold border">Hard</button>
+          </div>
+        </div>
+
+        <!-- LIVE FLAG TYPE QUOTAS -->
+        <div class="bg-slate-900/80 p-3 rounded-2xl border border-slate-800 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="font-extrabold text-slate-200">Flag Type Quotas</span>
+            <span id="setTotalFlagsBadge" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">5 Active</span>
+          </div>
+
+          <div id="setSoloFlagRow" class="hidden flex items-center justify-between">
+            <span class="font-bold text-emerald-300">🚩 Standard Flags (Solo Only)</span>
+            <div class="flex items-center gap-2">
+              <button type="button" data-sqtarget="soloStandard" data-sqdelta="-1" class="sqstep w-7 h-7 rounded-lg bg-slate-800 font-black">-</button>
+              <span id="valSetSoloStd" class="w-5 text-center font-black">5</span>
+              <button type="button" data-sqtarget="soloStandard" data-sqdelta="1" class="sqstep w-7 h-7 rounded-lg bg-slate-800 font-black">+</button>
+            </div>
+          </div>
+
+          <div id="setMultiTypeRows" class="space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-emerald-300">🚩 Standard (+100)</span>
+              <div class="flex items-center gap-2">
+                <button type="button" data-sqtarget="standard" data-sqdelta="-1" class="sqstep w-7 h-7 rounded-lg bg-slate-800 font-black">-</button>
+                <span id="valSetStd" class="w-5 text-center font-black">3</span>
+                <button type="button" data-sqtarget="standard" data-sqdelta="1" class="sqstep w-7 h-7 rounded-lg bg-slate-800 font-black">+</button>
+              </div>
+            </div>
+            <div class="flex items-center justify-between">
+              <span class="font-bold text-sky-300">⚡ Multi-Claim (+150/ea)</span>
+              <div class="flex items-center gap-2">
+                <button type="button" data-sqtarget="multi" data-sqdelta="-1" class="sqstep w-7 h-7 rounded-lg bg-slate-800 font-black">-</button>
+                <span id="valSetMulti" class="w-5 text-center font-black">2</span>
+                <button type="button" data-sqtarget="multi" data-sqdelta="1" class="sqstep w-7 h-7 rounded-lg bg-slate-800 font-black">+</button>
+              </div>
+            </div>
+            <div class="flex items-center justify-between pl-3 border-l-2 border-sky-500/40">
+              <span class="text-slate-300">Claims per Multi-Flag</span>
+              <div class="flex gap-1">
+                <button type="button" data-smclaims="2" class="smclaims-btn px-2 py-0.5 rounded bg-slate-800 font-bold border">2</button>
+                <button type="button" data-smclaims="3" class="smclaims-btn px-2 py-0.5 rounded bg-slate-800 font-bold border">3</button>
+                <button type="button" data-smclaims="4" class="smclaims-btn px-2 py-0.5 rounded bg-slate-800 font-bold border">4</button>
+              </div>
+            </div>
+            <div id="setRallyRow" class="flex items-center justify-between">
+              <span class="font-bold text-amber-300">👑 Team Rally (+300 race)</span>
+              <div class="flex items-center gap-2">
+                <button type="button" data-sqtarget="rally" data-sqdelta="-1" class="sqstep w-7 h-7 rounded-lg bg-slate-800 font-black">-</button>
+                <span id="valSetRally" class="w-5 text-center font-black">2</span>
+                <button type="button" data-sqtarget="rally" data-sqdelta="1" class="sqstep w-7 h-7 rounded-lg bg-slate-800 font-black">+</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- RADIUS, HALO & AUTO-CLAIM -->
+        <div class="bg-slate-900/80 p-3 rounded-2xl border border-slate-800 space-y-2.5">
+          <div>
+            <div class="flex justify-between font-bold mb-1">
+              <span>Play Area Radius</span>
+              <span id="lblSetRadius" class="text-emerald-300">400m</span>
+            </div>
+            <input id="rngSetRadius" type="range" min="150" max="1500" step="50" value="400" class="w-full accent-emerald-400" />
+          </div>
+          <div>
+            <div class="flex justify-between font-bold mb-1">
+              <span>Capture Halo Range</span>
+              <span id="lblSetCapture" class="text-sky-300">45m</span>
+            </div>
+            <input id="rngSetCapture" type="range" min="25" max="90" step="5" value="45" class="w-full accent-sky-400" />
+          </div>
+          <div class="flex items-center justify-between pt-1">
+            <span>Auto-Claim When Entering Halo</span>
+            <button type="button" id="btnAutoClaimToggle" class="px-3 py-1 rounded-xl font-bold bg-emerald-500 text-slate-950">ON</button>
+          </div>
+        </div>
+
+        <!-- ARENA ACTIONS -->
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" id="btnCenterArenaPlayer" class="py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 font-bold text-sky-300 border border-slate-700">
+            📍 Center on Me
+          </button>
+          <button type="button" id="btnCenterArenaView" class="py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 font-bold text-slate-200 border border-slate-700">
+            🗺 Center on Map
+          </button>
+        </div>
+      </div>
+
+      <div class="p-4 border-t border-slate-800 bg-slate-950/90 flex gap-2">
+        <button type="button" id="btnRegenAllFlags" class="px-3 py-3 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold text-xs">
+          ↻ Reroll Flags
+        </button>
+        <button type="button" id="btnSaveSettings" class="flex-1 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs uppercase tracking-wider">
+          Apply &amp; Sync Arena
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- STANDINGS / TEAM BOARD / SOLO SESSION MODAL -->
+  <div id="boardModal" class="modal-backdrop hidden">
+    <div class="glass w-full max-w-md max-h-[85dvh] rounded-3xl shadow-2xl flex flex-col overflow-hidden border border-slate-700">
+      <div class="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between">
+        <h2 id="boardModalTitle" class="text-sm font-black uppercase tracking-wider text-white">Standings</h2>
+        <button id="btnCloseBoard" class="w-8 h-8 rounded-xl bg-slate-800 text-slate-300 font-bold">✕</button>
+      </div>
+      <div id="boardModalBody" class="p-4 overflow-y-auto space-y-3 text-xs flex-1"></div>
+    </div>
+  </div>
+
+  <!-- RUNNING INDIVIDUAL CAREER STATS MODAL -->
+  <div id="statsModal" class="modal-backdrop hidden">
+    <div class="glass w-full max-w-md max-h-[85dvh] rounded-3xl shadow-2xl flex flex-col overflow-hidden border border-slate-700">
+      <div class="px-5 py-3.5 border-b border-slate-800 flex items-center justify-between">
+        <h2 class="text-sm font-black uppercase tracking-wider text-amber-300">🏆 My Running Career Stats</h2>
+        <button id="btnCloseStats" class="w-8 h-8 rounded-xl bg-slate-800 text-slate-300 font-bold">✕</button>
+      </div>
+      <div class="p-4 overflow-y-auto space-y-3 text-xs flex-1">
+        <div id="statsGrid" class="grid grid-cols-2 gap-2.5"></div>
+        <div class="pt-2 flex justify-end">
+          <button id="btnResetStats" class="px-3 py-1.5 rounded-xl bg-rose-500/15 text-rose-300 border border-rose-500/30 font-bold text-[11px]">
+            Reset Career Stats
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="privateModal" class="modal-backdrop hidden">
+    <div class="glass w-full max-w-sm max-h-[88dvh] overflow-y-auto rounded-3xl p-4 space-y-3">
+      <div class="flex items-center justify-between"><h2 class="font-black text-white">Private match</h2><button id="privateDismiss" class="p-2">Close</button></div>
+      <p id="privateNotice" class="text-xs text-slate-300"></p>
+      <button id="privateCopy" class="hidden rounded-xl bg-sky-400 px-3 py-1 font-bold text-slate-950">Copy invite link</button>
+      <input id="privateLink" class="hidden w-full rounded-xl bg-slate-950 p-2 text-xs text-slate-200" readonly aria-label="Private match invite link" />
+      <div id="privatePlayers" class="space-y-2"></div>
+    </div>
+  </div>
+
+  <!-- INSTALL APP GUIDE MODAL (iOS / Manual Fallback) -->
+  <div id="installHelpModal" class="modal-backdrop hidden">
+    <div class="glass w-full max-w-sm rounded-3xl shadow-2xl p-5 border border-slate-700 space-y-3.5 text-xs">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <img src="./icon.svg" alt="GeoFlags" class="w-10 h-10 rounded-xl" />
+          <div>
+            <h3 class="text-sm font-black text-white">Install GeoFlags Live</h3>
+            <p class="text-[11px] text-emerald-300">Full-screen standalone GPS app</p>
+          </div>
+        </div>
+        <button id="btnCloseInstallHelp" class="w-8 h-8 rounded-xl bg-slate-800 text-slate-300 font-bold">✕</button>
+      </div>
+      <div id="installHelpSteps" class="space-y-2 text-slate-200 leading-relaxed bg-slate-900/90 p-3.5 rounded-2xl border border-slate-800"></div>
+      <button id="btnDoneInstallHelp" class="w-full py-2.5 rounded-xl bg-emerald-500 text-slate-950 font-black uppercase">Got It</button>
+    </div>
+  </div>
+
+</body>
+</html>
