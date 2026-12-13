@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>GeoFlags Live — GPS Flag Game</title>
-  <meta name="description" content="Private GPS flag game with Team Rally practice, Multi-Claim flags, and Solo Timed challenges." />
+  <meta name="description" content="Private GPS flag game with Team Rally practice, Multi-Claim flags, and Timed Blitz challenges in all three modes." />
   <meta name="theme-color" content="#090d16" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -17,7 +17,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://*.firebasedatabase.app wss://*.firebasedatabase.app; frame-src 'self' https://*.firebasedatabase.app;  object-src 'none'; base-uri 'none'; form-action 'none'; worker-src 'self'" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
   <link rel="stylesheet" href="./geoflags.css" />
-  <script defer src="./geoflags.js"></script>
+  <script defer src="./geoflags-v2.js"></script>
 
   <style>
     :root {
@@ -279,7 +279,7 @@
             </button>
             <button type="button" data-mode="individual" class="mode-btn p-2.5 rounded-xl border text-left transition">
               <div class="font-black text-xs text-white">🏃 Solo</div>
-              <div class="text-[10px] text-slate-400 leading-tight mt-0.5">Standard flags &amp; timers</div>
+              <div class="text-[10px] text-slate-400 leading-tight mt-0.5">Standard &amp; Timed Blitz flags</div>
             </button>
             <button type="button" data-mode="competition" class="mode-btn p-2.5 rounded-xl border text-left transition">
               <div class="font-black text-xs text-white">⚔️ Comp</div>
@@ -303,18 +303,10 @@
             </div>
           </div>
 
-          <!-- SOLO TIMER OPTIONS (Shown only in Individual Mode) -->
+          <!-- TIMED BLITZ PACE -->
           <div id="lobbySoloTimerBox" class="hidden bg-slate-900/80 p-3 rounded-2xl border border-slate-800 space-y-2.5">
-            <div class="flex items-center justify-between">
-              <div>
-                <div class="font-bold text-slate-200">Flag Countdown Timer</div>
-                <div class="text-[10px] text-slate-400">Distance-scaled expiry &amp; respawn</div>
-              </div>
-              <button type="button" id="btnLobbyTimerToggle" class="px-3 py-1.5 rounded-xl font-extrabold text-xs bg-slate-800 text-slate-300 border border-slate-700">
-                OFF
-              </button>
-            </div>
-            <div id="lobbyTimerDiffRow" class="hidden pt-1">
+            <div class="flex items-center justify-between"><span class="font-bold text-slate-200">Blitz timer pace</span><span id="lobbyBlitzPoints" class="font-bold text-amber-300">+200 pts per claim</span></div>
+            <div id="lobbyTimerDiffRow" class="pt-1">
               <span class="block font-bold text-slate-300 mb-1">Timer Pace Difficulty</span>
               <div class="grid grid-cols-3 gap-1.5">
                 <button type="button" data-tdiff="easy" class="tdiff-btn py-1.5 rounded-lg font-bold border text-center">Easy Walk</button>
@@ -331,12 +323,12 @@
               <span id="lobbyTotalFlagsBadge" class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300">5 Total</span>
             </div>
 
-            <!-- SOLO STANDARD-ONLY STEPPER -->
+            <!-- SOLO STANDARD STEPPER -->
             <div id="lobbySoloFlagRow" class="hidden">
               <div class="flex items-center justify-between">
                 <div>
                   <div class="font-bold text-emerald-300">🚩 Standard Flags (+100 pts)</div>
-                  <div class="text-[10px] text-slate-400">Single-claim flags only in Solo mode</div>
+                  <div class="text-[10px] text-slate-400">No countdown</div>
                 </div>
                 <div class="flex items-center gap-2">
                   <button type="button" data-qtarget="soloStandard" data-qdelta="-1" class="qstep w-7 h-7 rounded-lg bg-slate-800 font-black">-</button>
@@ -347,7 +339,15 @@
             </div>
 
             <!-- TEAM & COMP PER-TYPE STEPPERS -->
-            <div id="lobbyMultiTypeRows" class="space-y-2">
+            <div class="flex items-center justify-between">
+            <div class="font-bold text-amber-300">⏱ Timed Blitz Flags</div>
+            <div class="flex items-center gap-2">
+              <button type="button" aria-label="Fewer Timed Blitz flags" data-qtarget="timed" data-qdelta="-1" class="qstep w-7 h-7 rounded-lg bg-slate-800 font-black">-</button>
+              <span id="valLobbyTimed" class="w-5 text-center font-black">2</span>
+              <button type="button" aria-label="More Timed Blitz flags" data-qtarget="timed" data-qdelta="1" class="qstep w-7 h-7 rounded-lg bg-slate-800 font-black">+</button>
+            </div>
+          </div>
+          <div id="lobbyMultiTypeRows" class="space-y-2">
               <div class="flex items-center justify-between">
                 <div>
                   <div class="font-bold text-emerald-300">🚩 Standard Flags</div>
@@ -363,7 +363,7 @@
               <div class="flex items-center justify-between">
                 <div>
                   <div class="font-bold text-sky-300">⚡ Multi-Claim Flags</div>
-                  <div class="text-[10px] text-slate-400">Multiple unique players • +150 pts/claim</div>
+                  <div class="text-[10px] text-slate-400">Multiple unique players • +75 pts/claim</div>
                 </div>
                 <div class="flex items-center gap-2">
                   <button type="button" data-qtarget="multi" data-qdelta="-1" class="qstep w-7 h-7 rounded-lg bg-slate-800 font-black">-</button>
@@ -384,7 +384,7 @@
               <div id="lobbyRallyRow" class="flex items-center justify-between pt-1">
                 <div>
                   <div class="font-bold text-amber-300">👑 Team Rally Race Flags</div>
-                  <div class="text-[10px] text-slate-400">All team members race • +300 pts winner</div>
+                  <div class="text-[10px] text-slate-400">All team members race • +300 to +600 pts</div>
                 </div>
                 <div class="flex items-center gap-2">
                   <button type="button" data-qtarget="rally" data-qdelta="-1" class="qstep w-7 h-7 rounded-lg bg-slate-800 font-black">-</button>
@@ -467,13 +467,10 @@
           </div>
         </div>
 
-        <!-- SOLO TIMER LIVE SETTINGS -->
+        <!-- TIMED BLITZ PACE -->
         <div id="setSoloTimerBox" class="hidden bg-slate-900/80 p-3 rounded-2xl border border-slate-800 space-y-2">
-          <div class="flex items-center justify-between">
-            <span class="font-bold text-slate-200">Solo Flag Countdown Timer</span>
-            <button type="button" id="btnSetTimerToggle" class="px-3 py-1 rounded-xl font-extrabold bg-slate-800 border border-slate-700">OFF</button>
-          </div>
-          <div id="setTimerDiffRow" class="hidden grid grid-cols-3 gap-1.5 pt-1">
+          <div class="flex items-center justify-between"><span class="font-bold text-slate-200">Blitz timer pace</span><span id="setBlitzPoints" class="font-bold text-amber-300">+200 pts per claim</span></div>
+            <div id="setTimerDiffRow" class="grid grid-cols-3 gap-1.5 pt-1">
             <button type="button" data-stdiff="easy" class="stdiff-btn py-1.5 rounded-lg font-bold border">Easy</button>
             <button type="button" data-stdiff="medium" class="stdiff-btn py-1.5 rounded-lg font-bold border">Medium</button>
             <button type="button" data-stdiff="hard" class="stdiff-btn py-1.5 rounded-lg font-bold border">Hard</button>
@@ -496,6 +493,14 @@
             </div>
           </div>
 
+          <div class="flex items-center justify-between">
+            <div class="font-bold text-amber-300">⏱ Timed Blitz Flags</div>
+            <div class="flex items-center gap-2">
+              <button type="button" aria-label="Fewer Timed Blitz flags" data-sqtarget="timed" data-sqdelta="-1" class="sqstep w-7 h-7 rounded-lg bg-slate-800 font-black">-</button>
+              <span id="valSetTimed" class="w-5 text-center font-black">2</span>
+              <button type="button" aria-label="More Timed Blitz flags" data-sqtarget="timed" data-sqdelta="1" class="sqstep w-7 h-7 rounded-lg bg-slate-800 font-black">+</button>
+            </div>
+          </div>
           <div id="setMultiTypeRows" class="space-y-2">
             <div class="flex items-center justify-between">
               <span class="font-bold text-emerald-300">🚩 Standard (+100)</span>
@@ -506,7 +511,7 @@
               </div>
             </div>
             <div class="flex items-center justify-between">
-              <span class="font-bold text-sky-300">⚡ Multi-Claim (+150/ea)</span>
+              <span class="font-bold text-sky-300">⚡ Multi-Claim (+75/ea)</span>
               <div class="flex items-center gap-2">
                 <button type="button" data-sqtarget="multi" data-sqdelta="-1" class="sqstep w-7 h-7 rounded-lg bg-slate-800 font-black">-</button>
                 <span id="valSetMulti" class="w-5 text-center font-black">2</span>
@@ -522,7 +527,7 @@
               </div>
             </div>
             <div id="setRallyRow" class="flex items-center justify-between">
-              <span class="font-bold text-amber-300">👑 Team Rally (+300 race)</span>
+              <span class="font-bold text-amber-300">👑 Team Rally (+300 to +600)</span>
               <div class="flex items-center gap-2">
                 <button type="button" data-sqtarget="rally" data-sqdelta="-1" class="sqstep w-7 h-7 rounded-lg bg-slate-800 font-black">-</button>
                 <span id="valSetRally" class="w-5 text-center font-black">2</span>
